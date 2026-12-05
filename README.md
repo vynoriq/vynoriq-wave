@@ -2,15 +2,17 @@
 
 **Free voice cleaner for audio and video that runs fully in your browser.** Drop in a recording or a video and get back clean, studio-like speech. Nothing is uploaded, there is no account, and there are no limits.
 
+**Use it online:** [vynoriq.com/tools/wave](https://vynoriq.com/tools/wave/)
+
 ![Vynoriq Wave console](docs/console.png)
 
-![Vynoriq Wave start page](docs/start.png)
+![Vynoriq Wave start screen](docs/start.png)
 
 ## What it does
 
 - **AI noise removal** with two engines:
   - *AI Pro* (DeepFilterNet 3) is the strongest and keeps the voice natural. It downloads an 18 MB model once.
-  - *Fast* (RNNoise) is light and quick.
+  - *Fast* (RNNoise) is light and quick. While the AI Pro model downloads, you already hear the Fast result.
 - **Strength knob** mixes the clean and original sound, so changes are instant and the model does not re-run.
 - **Hum remover** for 50 Hz or 60 Hz mains hum plus 6 harmonics.
 - **Mouth click remover**, with the clicks marked on the waveform.
