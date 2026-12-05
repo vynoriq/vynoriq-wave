@@ -1,0 +1,26 @@
+{
+  "name": "vynoriq-wave",
+  "version": "1.0.0",
+  "description": "Vynoriq Wave: clean up voice recordings and videos in your browser. Free, offline, no sign-in.",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@fontsource/noto-nastaliq-urdu": "^5.3.0",
+    "@mediabunny/mp3-encoder": "^1.66.5",
+    "@shiguredo/rnnoise-wasm": "^2025.1.5",
+    "fflate": "^0.8.3",
+    "mediabunny": "^1.66.5"
+  }
+}
