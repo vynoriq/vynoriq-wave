@@ -16,7 +16,13 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 body.dragging::after { content: ''; position: fixed; inset: 10px; border: 2px dashed rgba(var(--cy),.8); border-radius: 22px; background: rgba(var(--cy),.06); pointer-events: none; z-index: 50; }
 body.ur { font-family: var(--urdu); line-height: 2; }
 body.ur h1, body.ur h2, body.ur .k-btn, body.ur .st-selb, body.ur .led, body.ur .kn-lab, body.ur .st-lab { font-family: var(--urdu); letter-spacing: 0; text-transform: none; }
-.st-page { position: relative; z-index: 1; max-width: 1280px; margin: 0 auto; padding: 0 max(3vw, 16px) 20px; }
+/* width and padding come from .k-page, the same as every other tool page */
+.st-page { position: relative; z-index: 1; padding-bottom: 20px; }
+.k-top .st-navr { margin-inline-start: auto; gap: 10px; }
+.st-start { display: grid; gap: 16px; margin-bottom: 18px; }
+.st-start .k-hero { margin-bottom: 4px; }
+.st-start .st-cta { justify-content: center; }
+@media (max-width: 640px) { .k-top { flex-wrap: wrap; } .k-top .st-navr { width: 100%; justify-content: flex-end; } .k-back-t { display: none; } }
 .st-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* nav pill (like the site) */
@@ -60,6 +66,10 @@ body.ur h1, body.ur h2, body.ur .k-btn, body.ur .st-selb, body.ur .led, body.ur 
 @keyframes st-pulse { 50% { box-shadow: 0 5px 0 #05060a, 0 0 0 8px rgba(255,93,108,.16); } }
 .st-go { color: #031214; border-color: #b8fffa; background: linear-gradient(180deg, #b6fff9, #3ff5ec 55%, #20b9c4); box-shadow: 0 5px 0 #0b5e66, 0 14px 30px -10px rgba(var(--cy),.7), inset 0 1px 0 #fff; }
 .st-go.play { min-width: 130px; }
+/* kit's .k-btn:hover swaps the background for a faint grey, which turned these buttons black on hover */
+.k-btn.st-key:hover { background: linear-gradient(180deg, #2a3044, #171b28 70%); }
+.k-btn.st-go:hover { background: linear-gradient(180deg, #b6fff9, #3ff5ec 55%, #20b9c4); }
+.k-btn.st-go.play.on:hover { background: linear-gradient(180deg, #e2d8ff, #a184ff 55%, #6e4fe0); }
 .st-go.play.on { background: linear-gradient(180deg, #e2d8ff, #a184ff 55%, #6e4fe0); border-color: #e7dcff; box-shadow: 0 5px 0 #3c2a85, 0 14px 30px -10px rgba(var(--vi),.8), inset 0 1px 0 #fff; }
 
 /* hero / start */
@@ -136,6 +146,8 @@ body.ur .st-kick { letter-spacing: 0; text-transform: none; font-size: .85rem; }
 .sa-scroll { position: relative; height: 10px; margin-top: 8px; border-radius: 99px; background: #070a10; box-shadow: inset 0 1px 3px #000; direction: ltr; }
 .sa-thumb { position: absolute; top: 1px; height: 8px; border-radius: 99px; background: linear-gradient(90deg, #3ff5ec, #a184ff); box-shadow: 0 0 10px rgba(var(--cy),.6); cursor: grab; touch-action: none; }
 .st-prog { display: grid; gap: 5px; margin: 12px 0 0; }
+/* in the console the bar keeps its space when idle, so a re-render never pushes the page down and back up */
+.st-console .st-prog[hidden] { display: grid; visibility: hidden; }
 .st-prog-t { height: 8px; border-radius: 99px; background: #070a10; overflow: hidden; box-shadow: inset 0 1px 3px #000; }
 .st-prog-t span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #3ff5ec, #a184ff); box-shadow: 0 0 12px rgba(var(--cy),.8); transition: width .25s; }
 .st-prog small { font: 600 .8rem var(--mono); color: var(--lcd-ink); }

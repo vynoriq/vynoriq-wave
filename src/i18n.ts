@@ -60,6 +60,8 @@ const T = {
   eGeneric: ['Something went wrong:', 'کچھ غلط ہو گیا:'], fallback: ['AI Pro could not start on this device, so Fast was used.', 'اس ڈیوائس پر اے آئی پرو نہیں چلا، اس لیے تیز والا استعمال ہوا۔'],
   shortcuts: ['Space play · B before/after · Ctrl+Z undo · Esc leave manual clean', 'اسپیس چلائیں · B پہلے/بعد · Ctrl+Z واپس'],
   privacy: ['Everything runs inside your browser. No upload, no account, no limits.', 'سب کچھ آپ کے براؤزر میں ہوتا ہے۔ نہ اپ لوڈ، نہ اکاؤنٹ، نہ حد۔'],
+  proLater: ['Playing with Fast clean-up. AI Pro is downloading and will switch in by itself.', 'ابھی تیز والی صفائی چل رہی ہے۔ اے آئی پرو ڈاؤن لوڈ ہو رہا ہے، تیار ہوتے ہی خود لگ جائے گا۔'],
+  notReady: ['The sound is still being prepared. One moment…', 'آواز ابھی تیار ہو رہی ہے۔ ذرا رکیں…'],
   newFile: ['New file', 'نئی فائل'], length: ['Length', 'لمبائی'], clicksFound: ['clicks removed', 'کلک ہٹائے'],
 } as const;
 

@@ -10,18 +10,26 @@ export type ToWorker =
   | { type: 'render'; id: number; settings: Settings; regions: Region[] }
   | { type: 'warm'; id: number; engine: Engine };
 
-export interface RenderStats { lufs: number; peakDb: number; srcLufs: number; clicks: number[]; seconds: number; engineUsed: Engine | 'none'; fallback?: boolean }
+export interface RenderStats { lufs: number; peakDb: number; srcLufs: number; clicks: number[]; seconds: number; engineUsed: Engine | 'none'; fallback?: boolean; proPending?: boolean }
 export type FromWorker =
   | { type: 'progress'; id: number; stage: 'model' | 'noise' | 'polish'; p: number }
   | { type: 'done'; id: number; out: Float32Array[]; stats: RenderStats }
-  | { type: 'error'; id: number; message: string };
+  | { type: 'error'; id: number; message: string }
+  // AI Pro model download, in the background (id 0: not tied to a render)
+  | { type: 'model'; id: number; p: number }
+  | { type: 'proReady'; id: number }
+  | { type: 'proFailed'; id: number };
 
 const post = (m: FromWorker, t?: Transferable[]) => (self as unknown as DedicatedWorkerGlobalScope).postMessage(m, t ?? []);
 
 let src: Float32Array[] = [];
 let srcLufs = -70;
-const wet = new Map<Engine, Float32Array[]>();
+const wet = new Map<Engine, Promise<Float32Array[]>>();
 let proFailed = false;
+/** id of the newest render asked for; older ones still in the queue are skipped */
+let wantId = 0;
+class Stale extends Error { constructor() { super('stale'); } }
+const check = (id: number) => { if (id !== wantId) throw new Stale(); };
 
 /* ---------- noise engines ---------- */
 interface Denoiser { frame: number; process: (f: Float32Array) => void; scale: number; free: () => void }
@@ -68,15 +76,37 @@ async function proEngine(onModel: (p: number) => void): Promise<() => Denoiser> 
   };
 }
 
-async function denoise(engine: Engine, id: number): Promise<Float32Array[]> {
-  const cached = wet.get(engine);
-  if (cached) return cached;
+// The first sound must not wait for the 18 MB AI Pro model: renders use Fast until it is ready,
+// then the page renders again with AI Pro.
+let proLoaded = false, proWarming = false;
+function warmPro() {
+  if (proWarming || proLoaded || proFailed) return;
+  proWarming = true;
+  proEngine((p) => post({ type: 'model', id: 0, p })).then(
+    () => { proLoaded = true; post({ type: 'proReady', id: 0 }); },
+    (e) => { console.warn('AI Pro model failed, using Fast', e); proFailed = true; post({ type: 'proFailed', id: 0 }); });
+}
+
+function denoise(engine: Engine): Promise<Float32Array[]> {
+  // one denoise per file and engine, shared by every render that needs it (renders asked for
+  // while it runs wait for the same result instead of starting their own copy)
+  let p = wet.get(engine);
+  if (!p) {
+    p = runDenoise(engine);
+    wet.set(engine, p);
+    p.catch(() => { if (wet.get(engine) === p) wet.delete(engine); });
+  }
+  return p;
+}
+async function runDenoise(engine: Engine): Promise<Float32Array[]> {
+  const input = src; // the file this denoise is for, even if another loads meanwhile
+  // progress goes to whichever render is newest, so the bar keeps moving after a knob turn
   const make = engine === 'pro'
-    ? await proEngine((p) => post({ type: 'progress', id, stage: 'model', p }))
+    ? await proEngine((p) => post({ type: 'progress', id: wantId, stage: 'model', p }))
     : await fastEngine();
-  const total = src.length * src[0].length;
+  const total = input.length * input[0].length;
   let doneSamples = 0, lastPost = 0;
-  const out = src.map((x) => {
+  const out = input.map((x) => {
     const dn = make();
     const y = new Float32Array(x.length);
     const f = new Float32Array(dn.frame);
@@ -87,32 +117,36 @@ async function denoise(engine: Engine, id: number): Promise<Float32Array[]> {
       dn.process(f);
       for (let j = 0; j < n; j++) y[i + j] = f[j] / dn.scale;
       doneSamples += n;
-      if (doneSamples - lastPost > total / 100) { lastPost = doneSamples; post({ type: 'progress', id, stage: 'noise', p: doneSamples / total }); }
+      if (doneSamples - lastPost > total / 100) { lastPost = doneSamples; post({ type: 'progress', id: wantId, stage: 'noise', p: doneSamples / total }); }
     }
     dn.free();
     // line the cleaned copy up with the original (the engines add a few ms of delay)
     return D.shiftLeft(y, D.findLag(x, y));
   });
-  wet.set(engine, out);
   return out;
 }
 
 /* ---------- the full chain ---------- */
 async function render(id: number, s: Settings, regions: Region[]) {
+  // let any newer render messages already queued arrive first; if one did, this one is out of date
+  await new Promise((r) => setTimeout(r, 0));
+  check(id);
   let engineUsed: Engine | 'none' = 'none';
-  let fallback = false;
+  let fallback = false, proPending = false;
   let ch: Float32Array[];
   if (s.noise && s.strength > 0) {
     let w: Float32Array[];
     let eng: Engine = s.engine;
     if (eng === 'pro' && proFailed) { eng = 'fast'; fallback = true; }
-    try { w = await denoise(eng, id); }
+    else if (eng === 'pro' && !proLoaded) { eng = 'fast'; proPending = true; }
+    try { w = await denoise(eng); }
     catch (e) {
       if (eng !== 'pro') throw e;
       console.warn('AI Pro engine failed, using Fast', e);
       proFailed = true; fallback = true; eng = 'fast';
-      w = await denoise('fast', id);
+      w = await denoise('fast');
     }
+    check(id);
     engineUsed = eng;
     const k = s.strength;
     ch = src.map((x, c) => { const y = new Float32Array(x.length); const wc = w[c]; for (let i = 0; i < x.length; i++) y[i] = x[i] * (1 - k) + wc[i] * k; return y; });
@@ -146,8 +180,9 @@ async function render(id: number, s: Settings, regions: Region[]) {
   D.fades(ch, s.fadeIn, s.fadeOut);
   const peak = D.truePeak(ch);
   post({ type: 'progress', id, stage: 'polish', p: 1 });
-  const stats: RenderStats = { lufs: l, peakDb: D.gainToDb(peak), srcLufs, clicks: clicks.map((x) => x / D.SR), seconds: ch[0].length / D.SR, engineUsed, fallback };
+  const stats: RenderStats = { lufs: l, peakDb: D.gainToDb(peak), srcLufs, clicks: clicks.map((x) => x / D.SR), seconds: ch[0].length / D.SR, engineUsed, fallback, proPending };
   post({ type: 'done', id, out: ch, stats }, ch.map((c) => c.buffer));
+  if (proPending) warmPro(); // only now, so it does not slow down the first result
 }
 
 self.onmessage = async (e: MessageEvent<ToWorker>) => {
@@ -157,7 +192,7 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       src = m.channels; wet.clear();
       srcLufs = D.lufs(src);
       post({ type: 'progress', id: m.id, stage: 'polish', p: 0 });
-    } else if (m.type === 'render') await render(m.id, m.settings, m.regions);
+    } else if (m.type === 'render') { wantId = m.id; await render(m.id, m.settings, m.regions); }
     else if (m.type === 'warm') {
       if (m.engine === 'pro') await proEngine((p) => post({ type: 'progress', id: m.id, stage: 'model', p }));
       else await fastEngine();

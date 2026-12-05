@@ -60,7 +60,14 @@ let waiters = new Map<number, { res: (v: { out: Float32Array[]; stats: RenderSta
 function makeWorker() {
   const w = new Worker(new URL('./engine/engine.worker.ts', import.meta.url), { type: 'module' });
   w.onmessage = (e: MessageEvent<FromWorker>) => {
-    const m = e.data, wt = waiters.get(m.id);
+    const m = e.data;
+    if (m.type === 'model') { if (!rendering && file) setProgress(t('pModel'), m.p); return; }
+    if (m.type === 'proReady' || m.type === 'proFailed') {
+      if (!rendering) setProgress(null);
+      if (file && S.engine === 'pro' && S.noise) schedule(0); // swap in the AI Pro sound (or show the fallback note)
+      return;
+    }
+    const wt = waiters.get(m.id);
     if (!wt) return;
     if (m.type === 'progress') wt.onP?.(m);
     else if (m.type === 'done') { waiters.delete(m.id); wt.res({ out: m.out, stats: m.stats }); }
@@ -83,17 +90,24 @@ const stageLabel = (s: 'model' | 'noise' | 'polish'): string => t(s === 'model' 
 /* ---------------- render ---------------- */
 let renderTimer = 0;
 let latest = 0;
-function schedule(delay = 120) { clearTimeout(renderTimer); renderTimer = window.setTimeout(() => void render(), delay); }
+let pending = false;
+let proNoteShown = false;
+function schedule(delay = 120) { clearTimeout(renderTimer); pending = true; renderTimer = window.setTimeout(() => void render(), delay); }
 async function render() {
+  pending = false;
   if (!file) return;
   const id = ++jobId;
   latest = id;
-  rendering = true; paintDownload(); setProgress(t('pPolish'), 0.02);
+  rendering = true;
+  // Quick re-renders (a knob turn) finish fast: only show the bar if it takes a moment, so it doesn't flash.
+  const showAt = performance.now() + (out ? 300 : 0);
+  if (!out) setProgress(t('pPolish'), 0.02);
   try {
-    const r = await call(worker, { type: 'render', id, settings: S, regions }, (m) => { if (latest === id) setProgress(stageLabel(m.stage), m.p); });
+    const r = await call(worker, { type: 'render', id, settings: S, regions }, (m) => { if (latest === id && performance.now() >= showAt) setProgress(stageLabel(m.stage), m.p); });
     if (latest !== id) return;
     out = r.out; stats = r.stats;
     if (stats.fallback && S.engine === 'pro') toast(t('fallback'), 'bad');
+    if (stats.proPending && !proNoteShown) { proNoteShown = true; toast(t('proLater')); }
     player.beforeGain = Math.min(4, dbToGain(stats.lufs - stats.srcLufs));
     player.beforeOffset = S.trimStart;
     player.setAfter(out);
@@ -103,6 +117,7 @@ async function render() {
     if (latest !== id) return;
     toast(`${t('eGeneric')} ${(e as Error).message}`, 'bad');
   }
+  if (latest !== id) return;
   rendering = false; setProgress(null); paintStats(); paintDownload();
 }
 
@@ -174,9 +189,12 @@ async function toggleRecord() {
 /* ---------------- saving ---------------- */
 const outName = (base: string, ext: string) => `${base}-${OUT_TAG}.${ext}`;
 async function save(kind: 'audio' | 'video') {
-  if (!file || !out || busy || rendering) return;
+  if (!file || !out || busy) return;
   busy = true; paintDownload();
   try {
+    // a knob may have just moved: save the newest sound, not the one before it
+    while (pending || rendering) await new Promise((r) => setTimeout(r, 80));
+    if (!file || !out) return;
     setProgress(t('pSave'), 0.05);
     if (kind === 'video') {
       const blob = await encodeVideo(file.file, out, S.mp3Kbps, (p) => setProgress(t('pSave'), p));
@@ -369,7 +387,8 @@ function lcdNum(label: string, val: number, setv: (v: number) => void, disabled:
 
 function paintDownload() {
   const isVid = !!file?.isVideo;
-  const ready = !!out && !rendering && !busy;
+  // stays lit while a knob re-render runs (save() waits for it), so the buttons don't blink
+  const ready = !!out && !busy;
   dlHost.replaceChildren(
     isVid ? btn([icon('video', 20), T('dlVideo')], () => void save('video'), 'st-go', { disabled: !ready }) : null as unknown as HTMLElement,
     btn([icon('download', 20), isVid ? T('dlAudio') : T('dl')], () => void save('audio'), isVid ? 'st-key' : 'st-go', { disabled: !ready }),
@@ -448,7 +467,7 @@ function consoleUI(): HTMLElement {
     view.bar,
     progHost,
     h('div', { class: 'st-transport' },
-      btn([icon(playing ? 'pause' : 'play', 22), h('span', {}, playing ? T('pause') : T('play'))], async () => { if (player.playing) player.pause(); else await player.play(); build(); }, `st-go play${playing ? ' on' : ''}`),
+      btn([icon(playing ? 'pause' : 'play', 22), h('span', {}, playing ? T('pause') : T('play'))], async () => { if (player.playing) player.pause(); else if (!out) { toast(t('notReady')); return; } else await player.play(); build(); }, `st-go play${playing ? ' on' : ''}`),
       btn(icon('stop', 18), () => { player.stop(); build(); }, 'st-key icon', { 'aria-label': T('stop') }),
       btn(icon('loop', 18), () => { player.setLoop(!player.loop); build(); }, `st-key icon${player.loop ? ' on' : ''}`, { 'aria-pressed': String(player.loop), 'aria-label': T('loop') }),
       on(h('button', { type: 'button', class: `st-ab${player.showBefore ? ' before' : ''}`, 'aria-pressed': String(player.showBefore), title: T('ab') },
@@ -462,48 +481,25 @@ function consoleUI(): HTMLElement {
 function abToggle() { player.setBeforeOn(!player.showBefore); view.showBefore = player.showBefore; build(); }
 
 /* ---------------- start screen ---------------- */
-const FEATURES: [string, string, string][] = [
-  ['wave', 'AI noise', 'اے آئی شور'], ['hum', 'Hum 50/60', 'ہم'], ['echo', 'Room echo', 'گونج'],
-  ['click', 'Clicks', 'کلک'], ['eq', 'Voice EQ', 'ای کیو'], ['lufs', 'Loudness', 'لاؤڈنس'], ['video', 'Video out', 'ویڈیو'], ['zip', 'Batch', 'بیچ'],
-];
-const GLYPH: Record<string, string> = {
-  wave: 'M2 12h3l2-6 3 12 3-9 2 6 2-3h5', hum: 'M2 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0', echo: 'M4 12h2|M9 8v8|M14 5v14|M19 9v6',
-  click: 'M12 3v4|M12 17v4|M3 12h4|M17 12h4|M6 6l2.5 2.5|M15.5 15.5L18 18', eq: 'M5 4v16|M12 4v16|M19 4v16|M3 14h4|M10 8h4|M17 12h4',
-  lufs: 'M4 20V10|M9 20V4|M14 20v-8|M19 20v-5', video: 'M3 6h12v12H3z|M15 10l6-3v10l-6-3', zip: 'M7 3h10v18H7z|M11 6h2|M11 9h2|M11 12h2',
-};
-function glyph(name: string): SVGElement {
-  const s = icon('', 26);
-  for (const d of GLYPH[name].split('|')) { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); s.append(p); }
-  return s;
-}
+// No separate landing page. Same layout as every other tool on vynoriq.com/tools:
+// a short title and one line, then straight into the tool (drop a file or record).
 function startUI(): HTMLElement {
-  const lang = getLang();
   const pick = () => void pickFiles(ACCEPT, true).then(openFiles);
   const drop = h('div', { class: 'st-drop', tabindex: 0, role: 'button', 'aria-label': T('drop') },
     h('span', { class: 'st-drop-ico' }, icon('upload', 28)), h('b', {}, T('drop')), h('span', {}, T('dropHint')));
   on(drop, 'click', pick);
   on(drop, 'keydown', (e) => { const k = (e as KeyboardEvent).key; if (k === 'Enter' || k === ' ') { e.preventDefault(); pick(); } });
-  const tiles = FEATURES.map(([g, en, ur], i) => {
-    const a = (i / FEATURES.length) * Math.PI * 2 - Math.PI / 2;
-    return h('span', { class: `st-tile t${i % 4}`, style: `--x:${(50 + 44 * Math.cos(a)).toFixed(1)}%;--y:${(50 + 44 * Math.sin(a)).toFixed(1)}%;--d:${(i * 0.4).toFixed(1)}s` }, glyph(g), h('em', {}, lang === 'ur' ? ur : en));
-  });
-  return h('section', { class: 'st-hero' },
-    h('div', { class: 'st-hero-t' },
-      h('span', { class: 'st-kick' }, T('kick')),
-      h('h1', {}, ...heroTitle()),
-      h('p', { class: 'st-lead' }, T('lead')),
-      h('div', { class: 'st-cta' },
-        btn([icon('upload', 20), T('open')], pick, 'st-go big'),
-        btn([icon('mic', 20), rec ? T('stopRec') : T('record')], () => void toggleRecord(), `st-key big${rec ? ' rec' : ''}`),
-        rec ? h('span', { class: 'st-rectime' }, '0:00') : null),
-      h('ul', { class: 'st-ticks' }, ...[T('privacy')].map((x) => h('li', {}, x))),
-      progHost),
-    h('div', { class: 'st-orbit' }, h('div', { class: 'st-orbit-core' }, orb.canvas), ...tiles),
-    drop);
-}
-function heroTitle(): Kid[] {
-  if (getLang() === 'ur') return [T('h1')];
-  return ['Make any voice sound ', h('span', { class: 'st-grad' }, 'studio clean.')];
+  return h('section', { class: 'st-start' },
+    h('div', { class: 'k-hero' }, h('div', { class: 'k-hero-t' },
+      h('span', { class: 'k-kick' }, T('kick')),
+      h('h1', {}, T('h1')),
+      h('p', { class: 'k-lead' }, T('lead')))),
+    drop,
+    h('div', { class: 'st-cta' },
+      btn([icon('upload', 20), T('open')], pick, 'st-go'),
+      btn([icon('mic', 20), rec ? T('stopRec') : T('record')], () => void toggleRecord(), `st-key${rec ? ' rec' : ''}`),
+      rec ? h('span', { class: 'st-rectime' }, '0:00') : null),
+    progHost);
 }
 
 /* ---------------- batch ---------------- */
@@ -526,22 +522,36 @@ function paintBatch() { const old = document.querySelector('.st-batch'); if (old
 
 /* ---------------- page ---------------- */
 const app = document.getElementById('app')!;
+// One page element for the app's whole life: build() swaps what is inside it. Replacing the element
+// itself replayed the site's page-in fade on every Play / Stop / A-B click (the whole screen blinked).
+const page = h('div', { class: 'k-page st-page' });
+// Same for <main>: the site stylesheet (ayra-glass.css) fades in every `main` element, so a new one on
+// each Play / Pause / Loop / A-B press made the whole screen blink. Keep one and swap its contents.
+const mainEl = h('main', { class: 'k-main' });
 function build() {
   const lang = getLang();
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === 'ur' ? 'rtl' : 'ltr';
   document.body.classList.toggle('ur', lang === 'ur');
-  const top = h('header', { class: 'st-nav' },
-    h('a', { class: 'st-back', href: 'https://vynoriq.com/tools/', 'aria-label': 'All tools' }, icon('back', 18), h('span', {}, lang === 'ur' ? 'تمام ٹولز' : 'All tools')),
-    h('a', { class: 'st-brand', href: './' }, h('img', { src: './vynoriq_logo_V.png', width: 36, height: 36, alt: 'Vynoriq' }), h('span', {}, h('b', {}, APP_NAME), h('small', {}, T('tagline')))),
+  // the same tool bar as every other tool (suite kit shell): back link, notch icon, name; the site menu
+  // bar and footer go around the page from assemble.py
+  const top = h('header', { class: 'k-top' },
+    h('div', { class: 'k-top-l' },
+      h('a', { class: 'k-back', href: '../', 'aria-label': 'Back to all tools' }, icon('back', 18), h('span', { class: 'k-back-t' }, lang === 'ur' ? 'تمام ٹولز' : 'All tools')),
+      h('a', { class: 'k-brand', href: './' }, h('span', { class: 'k-icow' }, h('img', { src: './icon.webp?v=3', width: 40, height: 40, alt: '', class: 'k-ico' })),
+        h('span', {}, h('b', {}, APP_NAME), h('small', {}, T('tagline'))))),
     h('div', { class: 'st-row st-navr' },
+      h('span', { class: 'k-safe' }, icon('lock', 15), T('safe')),
       selector<'simple' | 'pro'>([['simple', T('simple')], ['pro', T('pro')]], mode, (v) => { mode = v; store.set(K('mode'), v); build(); }, 'mini'),
       selector<Lang>([['en', 'EN'], ['ur', 'اردو']], lang, (v) => { setLang(v); store.set(K('lang'), v); build(); }, 'mini')));
   rebuildControls();
-  app.replaceChildren(h('div', { class: 'st-page' }, top,
-    h('main', {}, file ? null : startUI(), consoleUI(), file ? rackHost : null, batchUI(),
-      h('footer', { class: 'st-foot' }, h('span', {}, icon('lock', 15), T('privacy')), h('span', {}, T('shortcuts')),
-        h('span', {}, 'Open source inside: RNNoise · DeepFilterNet · Mediabunny · fflate')))), toastHost());
+  mainEl.replaceChildren(...[file ? null : startUI(), consoleUI(), file ? rackHost : null, batchUI(),
+    h('footer', { class: 'st-foot' }, h('span', {}, icon('lock', 15), T('privacy')), h('span', {}, T('shortcuts')),
+      h('span', {}, 'Open source inside: RNNoise · DeepFilterNet · Mediabunny · fflate'))].filter((x): x is HTMLElement => !!x));
+  // swap only the header: taking <main> out and back in would restart its fade as well
+  if (mainEl.parentNode === page && page.firstElementChild !== mainEl) page.firstElementChild!.replaceWith(top);
+  else page.replaceChildren(top, mainEl);
+  if (page.parentNode !== app) app.replaceChildren(page, toastHost());
   paintStats(); paintUndo(); setProgress(progress?.label ?? null, progress?.p ?? 0);
   requestAnimationFrame(() => view.draw());
 }
@@ -576,7 +586,7 @@ on(window, 'keydown', (e) => {
   const tag = (k.target as HTMLElement)?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (k.target as HTMLElement)?.getAttribute?.('role') === 'slider') return;
   if (!file) return;
-  if (k.code === 'Space') { k.preventDefault(); if (player.playing) player.pause(); else void player.play(); build(); }
+  if (k.code === 'Space') { k.preventDefault(); if (player.playing) player.pause(); else if (!out) { toast(t('notReady')); return; } else void player.play(); build(); }
   else if (k.key === 'b' || k.key === 'B') abToggle();
   else if ((k.ctrlKey || k.metaKey) && k.key.toLowerCase() === 'z') { k.preventDefault(); if (k.shiftKey) redo(); else undo(); }
   else if ((k.ctrlKey || k.metaKey) && k.key.toLowerCase() === 'y') { k.preventDefault(); redo(); }

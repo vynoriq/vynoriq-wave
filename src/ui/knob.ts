@@ -9,6 +9,10 @@ export interface KnobOpts {
 const NS = 'http://www.w3.org/2000/svg';
 const SWEEP = 270, START = -135;
 let gid = 0;
+// While the page is being scrolled, a wheel tick that lands on a knob keeps scrolling the page
+// instead of turning the knob (otherwise scrolling past the rack changed settings by accident).
+let lastScroll = 0;
+if (typeof window !== 'undefined') window.addEventListener('scroll', () => { lastScroll = performance.now(); }, { passive: true });
 
 function arc(cx: number, cy: number, r: number, a0: number, a1: number): string {
   const p = (a: number) => [cx + r * Math.sin((a * Math.PI) / 180), cy - r * Math.cos((a * Math.PI) / 180)];
@@ -42,7 +46,9 @@ export function knob(o: KnobOpts): HTMLElement {
   }
   svg.append(track, ticks, val);
   const cap = h('span', { class: 'kn-cap' }, h('span', { class: 'kn-dot' }));
-  const body = h('div', { class: 'kn-body', role: 'slider', tabindex: o.disabled ? -1 : 0, 'aria-label': o.label, 'aria-valuemin': o.min, 'aria-valuemax': o.max });
+  // ay-nostop: the site's soft-scroll script (ayra-smooth.js) leaves wheel turns on the knob alone,
+  // otherwise turning a knob with the wheel also scrolled the whole page
+  const body = h('div', { class: 'kn-body ay-nostop', role: 'slider', tabindex: o.disabled ? -1 : 0, 'aria-label': o.label, 'aria-valuemin': o.min, 'aria-valuemax': o.max });
   body.append(svg, cap);
   const out = h('output', { class: 'kn-out' });
   const el = h('div', { class: `kn kn-${o.size ?? 'md'}${o.disabled ? ' dis' : ''}` }, body, h('span', { class: 'kn-lab' }, o.label), out);
@@ -76,6 +82,7 @@ export function knob(o: KnobOpts): HTMLElement {
   body.addEventListener('pointercancel', end);
   let wheelT = 0;
   body.addEventListener('wheel', (e) => {
+    if (performance.now() - lastScroll < 400) return;
     e.preventDefault();
     v = snap(v + (e.deltaY < 0 ? 1 : -1) * o.step * (e.shiftKey ? 1 : Math.max(1, Math.round((o.max - o.min) / o.step / 40))));
     paint(); clearTimeout(wheelT); wheelT = window.setTimeout(commit, 350);
