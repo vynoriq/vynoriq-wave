@@ -2,6 +2,13 @@
 
 > 🌐 **More free tools and Windows software at [vynoriq.com](https://vynoriq.com)**: [Free tools](https://vynoriq.com/tools/) · [Toolbox](https://vynoriq.com/tools/all/) · [Software](https://vynoriq.com/software/)
 
+## In short
+
+- **What it does:** Cleans the voice in your audio and video files: removes noise, hum, clicks and echo, fixes voice tone and sets the right loudness.
+- **Why use it:** Studio-clean voice for podcasts, reels and lessons, right in your browser. Nothing is uploaded and no sign-up is needed.
+- **Price:** Free. More free tools and software at [vynoriq.com](https://vynoriq.com).
+
+
 **Free voice cleaner for audio and video that runs fully in your browser.** Drop in a recording or a video and get back clean, studio-like speech. Nothing is uploaded, there is no account, and there are no limits.
 
 **Use it online:** [vynoriq.com/tools/wave](https://vynoriq.com/tools/wave/)
