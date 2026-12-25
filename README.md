@@ -1,5 +1,7 @@
 # Vynoriq Wave
 
+> 🌐 **More free tools and Windows software at [vynoriq.com](https://vynoriq.com)**: [Free tools](https://vynoriq.com/tools/) · [Toolbox](https://vynoriq.com/tools/all/) · [Software](https://vynoriq.com/software/)
+
 **Free voice cleaner for audio and video that runs fully in your browser.** Drop in a recording or a video and get back clean, studio-like speech. Nothing is uploaded, there is no account, and there are no limits.
 
 **Use it online:** [vynoriq.com/tools/wave](https://vynoriq.com/tools/wave/)
@@ -90,3 +92,11 @@ These open-source projects are used:
 MIT © Vynoriq. See [LICENSE](LICENSE). Third-party parts keep their own licenses (see above and `src/vendor/dfn/LICENSE`).
 
 More free tools: [vynoriq.com/tools](https://vynoriq.com/tools/)
+
+## More from Vynoriq
+
+🌐 **Visit [vynoriq.com](https://vynoriq.com)** for more free tools and software, all free to start and with no sign-up:
+
+- **[Free browser tools](https://vynoriq.com/tools/)**: PDF, images, video, Urdu, construction calculators. Everything runs in your browser and nothing is uploaded.
+- **[Toolbox](https://vynoriq.com/tools/all/)**: hundreds of small tools in one place.
+- **[Windows software](https://vynoriq.com/software/)**: Planner Pro, Commercial, DocControl, ShowMe, Dub, Enhance and more.
